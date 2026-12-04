@@ -1,10 +1,15 @@
 import { defineConfig } from "@playwright/test";
+
+// Override when port 3000 is taken by something else: PLAYWRIGHT_PORT=3200
+const port = process.env.PLAYWRIGHT_PORT ?? "3000";
+const url = `http://localhost:${port}`;
+
 export default defineConfig({
   testDir: "./tests",
-  use: { baseURL: "http://localhost:3000", channel: "chrome" },
+  use: { baseURL: url, channel: "chrome" },
   webServer: {
-    command: "npm start -- --port 3000",
-    url: "http://localhost:3000",
+    command: `npm start -- --port ${port}`,
+    url,
     reuseExistingServer: !process.env.CI,
   },
 });

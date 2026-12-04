@@ -69,10 +69,7 @@
   display: grid;
   align-content: center;
   text-align: center;
-  font:
-    800 clamp(50px, 10.2vw, 170px)/0.96 Arial,
-    Helvetica,
-    sans-serif;
+  font: 700 clamp(50px, 10.2vw, 170px)/0.96 var(--sans);
   letter-spacing: -0.055em;
   color: var(--lime);
   text-transform: uppercase;
@@ -98,13 +95,14 @@
 }
 .field-motto em {
   color: var(--orange);
-  font-family: Georgia, serif;
+  font-family: var(--serif);
   font-weight: 400;
+  letter-spacing: -0.03em;
 }
 .field-intro > p + p {
   max-width: 48ch;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.55;
   margin-top: 12px;
 }
@@ -168,9 +166,7 @@
 }
 .field-footer a:last-child {
   color: var(--ink);
-  font:
-    12px Arial,
-    sans-serif;
+  font: 13px var(--sans);
 }
 @media (max-width: 849px) {
   .particle-hero {

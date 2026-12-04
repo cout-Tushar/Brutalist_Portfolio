@@ -15,8 +15,9 @@ Node 22 is used for validation. No runtime environment variables or API keys are
 ## Structure
 
 - `app/page.tsx`: server-rendered portfolio sections.
-- `app/content.ts`: preserved identity, projects, skills, and interests.
-- `app/components/experience.tsx`: navigation, motion, project illustrations, architecture, skills.
+- `app/content.ts`: preserved identity, projects, skills, interests, and case-study framing (including system sketches built only from documented stack and features).
+- `app/components/experience.tsx`: navigation (active-section indicator), motion layer (reveals, magnetic/tilt pointer effects), project illustrations, architecture, skills.
+- `app/components/showcase.tsx` + `showcase.css`: case index with cursor-following posters, Interface/System stage, expandable engineering notes, count-up stats.
 - `app/components/system-core.tsx`: dynamically loaded Three.js scene with cleanup and fallback.
 - `app/components/hammy-install.tsx`: verified install command and clipboard action.
 - `app/globals.css`: responsive visual system.
@@ -35,9 +36,9 @@ The active application is Next.js, built with `npm run build`. No production hos
 
 ## Motion and accessibility
 
-Native touch scrolling; optional Lenis wheel scrolling on desktop. Reduced-motion settings disable motion and WebGL. The core has a pause button and an inline CSS fallback on small screens or WebGL failure. Geometry, materials, renderer, observers, and listeners are disposed on unmount. No network fonts or large external textures are required.
+Motion is native CSS (scroll-driven animations where supported) plus small hooks; no animation library. Reveals use clip-path and transforms, not opacity, so contrast checks stay stable, and hidden start states apply only after JavaScript marks the page ready. Pointer effects run only on fine pointers. Fonts (Space Grotesk, DM Mono, Instrument Serif) are self-hosted by next/font at build time. Native touch scrolling; optional Lenis wheel scrolling on desktop. Reduced-motion settings disable motion and WebGL. The core has a pause button and an inline CSS fallback on small screens or WebGL failure. Geometry, materials, renderer, observers, and listeners are disposed on unmount. No network fonts or large external textures are required.
 
 ## Checks
 
 `npm run lint` remains the original TypeScript check; ESLint is not configured.
-Run `npm run test:browser` after `npm run build` (Chrome must be installed).
+Run `npm run test:browser` after `npm run build` (Chrome must be installed). If port 3000 is busy, set `PLAYWRIGHT_PORT` (for example `3200`).

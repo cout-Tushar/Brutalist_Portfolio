@@ -78,10 +78,10 @@ export default function ParticleHero({ resume }: { resume: string }) {
             real-time applications, and developer tools.
           </p>
           <div className="field-actions">
-            <a className="button primary" href="#work">
+            <a className="button primary" href="#work" data-magnetic>
               View Projects <span aria-hidden="true">↓</span>
             </a>
-            <a className="button" href="#contact">
+            <a className="button" href="#contact" data-magnetic>
               Contact Me <span aria-hidden="true">↗</span>
             </a>
           </div>

@@ -7,31 +7,34 @@ import {
   ProjectDemo,
   SkillExplorer,
 } from "./components/experience";
-import { profile, skills, interests, projects } from "./content";
+import {
+  CountUp,
+  Expandable,
+  ProjectIndex,
+  ProjectStage,
+} from "./components/showcase";
+import { profile, skills, interests, caseStudies } from "./content";
 
-function Link({
-  href,
-  children,
-  primary = false,
-}: {
-  href: string;
-  children: React.ReactNode;
-  primary?: boolean;
-}) {
+type Vars = React.CSSProperties & Record<`--${string}`, string | number>;
+
+function ProjectLink({ href, children }: { href: string; children: string }) {
   return (
     <a
-      className={primary ? "button primary" : "button"}
+      className="project-link"
       href={href}
-      {...(href.startsWith("https")
-        ? { target: "_blank", rel: "noopener noreferrer" }
-        : {})}
+      target="_blank"
+      rel="noopener noreferrer"
       data-magnetic
     >
-      {children}
-      <span aria-hidden="true">↗</span>
+      <span className="project-link-label">{children}</span>
+      <span className="project-link-icon" aria-hidden="true">
+        <span>↗</span>
+        <span>↗</span>
+      </span>
     </a>
   );
 }
+
 function SectionLabel({
   n,
   children,
@@ -40,59 +43,36 @@ function SectionLabel({
   children: React.ReactNode;
 }) {
   return (
-    <div className="section-label mono">
+    <div className="section-label mono reveal">
       <span className="accent">[ {n} ]</span>
+      <span className="section-label-rule" aria-hidden="true" />
       {children}
     </div>
   );
 }
+
+/** Each line slides up from behind its own mask once the heading enters. */
+function Lines({ lines, muted = [1] }: { lines: string[]; muted?: number[] }) {
+  return lines.map((line, i) => (
+    <span className="line" key={i}>
+      <span
+        className={muted.includes(i) ? "line-inner dim" : "line-inner"}
+        style={{ "--i": i } as Vars}
+      >
+        {line}
+      </span>
+    </span>
+  ));
+}
+
+const disciplines = [
+  "BACKEND ENGINEERING",
+  "REAL-TIME SYSTEMS",
+  "DEVELOPER TOOLS",
+  "FULL-STACK PRODUCTS",
+];
+
 export default function Home() {
-  const stories = [
-    {
-      project: projects[2],
-      label: "FLAGSHIP PROJECT",
-      type: "BUSINESS SYSTEMS",
-      slug: "buildcore",
-      title: "Complex operations.\nClear control.",
-      challenge:
-        "Keeping construction workflows and access rules organized across different roles.",
-      solution:
-        "Role-based access for administrators, supervisors, and engineers, with protected APIs for site operations, inventory, attendance, and documents.",
-    },
-    {
-      project: projects[1],
-      label: "REAL-TIME COLLABORATION",
-      type: "CONNECTED EXPERIENCES",
-      slug: "coop",
-      title: "Different places.\nThe same workspace.",
-      challenge:
-        "Keeping a shared coding environment synchronized as collaborators edit.",
-      solution:
-        "Socket.io-based live code synchronization, backed by Express APIs, JWT authentication, and persistent MongoDB storage.",
-    },
-    {
-      project: projects[0],
-      label: "DEVELOPER TOOLING",
-      type: "AI + PRODUCTIVITY",
-      slug: "hammy",
-      title: "Your next API call.\nA little smarter.",
-      challenge:
-        "Moving between API execution, saved requests, and AI-assisted explanations.",
-      solution:
-        "A modular TypeScript CLI brings HTTP requests, persistent collections, and Groq-powered review into a terminal workflow.",
-    },
-    {
-      project: projects[3],
-      label: "BACKGROUND PROCESSING",
-      type: "DISTRIBUTED SYSTEMS",
-      slug: "scheduler",
-      title: "Keeping jobs safe\nthrough a Redis outage.",
-      challenge:
-        "An API can accept a job just as Redis goes offline. Meanwhile, a client retry can submit the same work twice.",
-      solution:
-        "I stored accepted jobs in a PostgreSQL transactional outbox and used idempotency keys so matching submissions resolve to one job ID.",
-    },
-  ];
   return (
     <>
       <a className="skip-link" href="#main">
@@ -103,105 +83,176 @@ export default function Home() {
       <main id="main">
         <ParticleHero resume={profile.resume} />
         <div className="discipline-strip mono">
-          <span>BACKEND ENGINEERING</span>
-          <i>✳</i>
-          <span>REAL-TIME SYSTEMS</span>
-          <i>✳</i>
-          <span>DEVELOPER TOOLS</span>
-          <i>✳</i>
-          <span>FULL-STACK PRODUCTS</span>
-        </div>
-        <section id="work" className="work-section shell section-space">
-          <SectionLabel n="01">
-            SELECTED WORK / FOUR DIFFERENT CHALLENGES
-          </SectionLabel>
-          <div className="section-heading reveal">
-            <h2>
-              Ideas are good.
-              <br />
-              <span>Working software is better.</span>
-            </h2>
-            <p>
-              From construction sites to shared code editors.
-              <br />A selection of things I have built.
-            </p>
+          <div className="marquee">
+            {[0, 1].map((copy) => (
+              <div
+                className="marquee-group"
+                key={copy}
+                aria-hidden={copy === 1 || undefined}
+              >
+                {disciplines.map((item) => (
+                  <span key={item}>
+                    {item}
+                    <i aria-hidden="true">✳</i>
+                  </span>
+                ))}
+              </div>
+            ))}
           </div>
-          {stories.map(({ project, slug, label, type, title, challenge, solution }, i) => (
-            <article
-              className={"project project-" + slug}
-              key={project.name}
-            >
-              <div className="project-heading">
-                <span className="mono muted">
-                  0{i + 1} / {label}
-                </span>
-                <h3>{project.name}</h3>
-                <span className="project-type mono">
-                  {type}
-                </span>
-              </div>
-              <div className="project-grid">
-                <div className="project-story reveal">
-                  <h4>
-                    {title.split("\n").map((line, j) => (
-                      <span key={j}>
-                        {line}
-                        <br />
+        </div>
+        <section id="work" className="work-section section-space">
+          <div className="shell">
+            <SectionLabel n="01">
+              SELECTED WORK / FOUR DIFFERENT CHALLENGES
+            </SectionLabel>
+            <div className="section-heading reveal reveal-lines">
+              <h2 className="split">
+                <Lines
+                  lines={["Ideas are good.", "Working software is better."]}
+                />
+              </h2>
+              <p>
+                From construction sites to shared code editors.
+                <br />A selection of things I have built.
+              </p>
+            </div>
+            <ProjectIndex
+              items={caseStudies.map(({ slug, project, type }) => ({
+                slug,
+                name: project.name,
+                type,
+                tech: project.tech,
+              }))}
+            />
+          </div>
+          {caseStudies.map(
+            (
+              { project, slug, label, type, title, challenge, solution, system },
+              i,
+            ) => (
+              <article
+                className={"case case-" + slug}
+                id={"case-" + slug}
+                key={slug}
+                aria-labelledby={"case-title-" + slug}
+              >
+                <div className="shell">
+                  <header className="case-head reveal reveal-lines">
+                    <span className="case-num" aria-hidden="true">
+                      0{i + 1}
+                    </span>
+                    <div className="case-kicker mono">
+                      <span className="accent">
+                        0{i + 1} / {label}
                       </span>
-                    ))}
-                  </h4>
-                  <p>{project.tag}</p>
-                  <ul className="tech-list">
-                    {project.tech.map((x) => (
-                      <li key={x}>{x}</li>
-                    ))}
-                  </ul>
-                  <div className="contribution">
-                    <span className="mono">THE CHALLENGE</span>
-                    <p>{challenge}</p>
-                    <span className="mono">MY CONTRIBUTION</span>
-                    <p>{solution}</p>
-                  </div>
-                  <details>
-                    <summary>
-                      Explore engineering details <span>+</span>
-                    </summary>
-                    <ul>
-                      {project.points
-                        .filter(
-                          (point) =>
-                            !point.includes("sub-200") &&
-                            !point.includes("10+"),
-                        )
-                        .map((point) => (
-                          <li key={point}>{point}</li>
+                      <span>{type}</span>
+                    </div>
+                    <h3 className="case-title split" id={"case-title-" + slug}>
+                      <Lines lines={[project.name]} muted={[]} />
+                    </h3>
+                    <p className="case-tag">{project.tag}</p>
+                  </header>
+                  <div className="case-body">
+                    <div className="case-story">
+                      <h4 className="case-statement split reveal reveal-lines">
+                        <Lines lines={title.split("\n")} />
+                      </h4>
+                      <div className="case-brief">
+                        <section
+                          className="reveal"
+                          style={{ "--i": 1 } as Vars}
+                        >
+                          <span className="mono">THE CHALLENGE</span>
+                          <p>{challenge}</p>
+                        </section>
+                        <section
+                          className="reveal"
+                          style={{ "--i": 2 } as Vars}
+                        >
+                          <span className="mono">MY CONTRIBUTION</span>
+                          <p>{solution}</p>
+                        </section>
+                      </div>
+                      <ul
+                        className="tech-list reveal reveal-items"
+                        aria-label={project.name + " technology stack"}
+                      >
+                        {project.tech.map((x, j) => (
+                          <li key={x} style={{ "--i": j } as Vars}>
+                            {x}
+                          </li>
                         ))}
-                    </ul>
-                  </details>
-                  {project.links.length > 0 && <div className="project-links">
-                    {project.links.map(([name, url]) => (
-                      <Link href={url} key={url}>
-                        {name === "GitHub repository" ? "Source code" : name}
-                      </Link>
-                    ))}
-                  </div>}
+                      </ul>
+                      <Expandable
+                        className="reveal"
+                        summary={
+                          <>
+                            Explore engineering details
+                            <span className="mono muted">
+                              {" "}
+                              /{" "}
+                              {
+                                project.points.filter(
+                                  (point) =>
+                                    !point.includes("sub-200") &&
+                                    !point.includes("10+"),
+                                ).length
+                              }{" "}
+                              NOTES
+                            </span>
+                          </>
+                        }
+                      >
+                        <ol className="case-points">
+                          {project.points
+                            .filter(
+                              (point) =>
+                                !point.includes("sub-200") &&
+                                !point.includes("10+"),
+                            )
+                            .map((point, j) => (
+                              <li key={point} style={{ "--i": j } as Vars}>
+                                {point}
+                              </li>
+                            ))}
+                        </ol>
+                      </Expandable>
+                      {project.links.length > 0 && (
+                        <div className="project-links reveal">
+                          {project.links.map(([name, url]) => (
+                            <ProjectLink href={url} key={url}>
+                              {name === "GitHub repository"
+                                ? "Source code"
+                                : name}
+                            </ProjectLink>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="case-visual reveal">
+                      <ProjectStage
+                        slug={slug}
+                        name={project.name}
+                        system={system}
+                      >
+                        <ProjectDemo type={slug} />
+                      </ProjectStage>
+                      {slug === "hammy" && <HammyInstall />}
+                    </div>
+                  </div>
                 </div>
-                <div className="project-visual-stack">
-                  <ProjectDemo type={slug} />
-                  {slug === "hammy" && <HammyInstall />}
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            ),
+          )}
         </section>
         <section id="approach" className="approach-section section-space">
           <div className="shell">
             <SectionLabel n="02">BEHIND THE INTERFACE</SectionLabel>
-            <div className="section-heading reveal">
-              <h2>
-                A good interface.
-                <br />
-                <span>A better system underneath.</span>
+            <div className="section-heading reveal reveal-lines">
+              <h2 className="split">
+                <Lines
+                  lines={["A good interface.", "A better system underneath."]}
+                />
               </h2>
               <p>
                 I care about the part you don’t see:
@@ -215,11 +266,9 @@ export default function Home() {
         <section id="about" className="about-section shell section-space">
           <SectionLabel n="03">THE HUMAN IN THE LOOP</SectionLabel>
           <div className="about-grid">
-            <div className="about-heading reveal">
-              <h2>
-                Curious by default.
-                <br />
-                <span>Engineer by practice.</span>
+            <div className="about-heading reveal reveal-lines">
+              <h2 className="split">
+                <Lines lines={["Curious by default.", "Engineer by practice."]} />
               </h2>
               <div className="identity-mark" aria-hidden="true">
                 t<span>m</span>
@@ -227,25 +276,26 @@ export default function Home() {
               </div>
             </div>
             <div className="about-copy">
-              <p className="large-copy">
+              <p className="large-copy reveal">
                 I’m Tushar. I like turning complicated problems into software
                 people can actually use.
               </p>
-              <p>
+              <p className="reveal" style={{ "--i": 1 } as Vars}>
                 I’m a B.Tech Information Technology student at MAIT, GGSIPU. My
                 work spans React and Next.js interfaces, Node.js services,
                 real-time applications, and AI-powered developer tools.
               </p>
-              <p>
+              <p className="reveal" style={{ "--i": 2 } as Vars}>
                 For teams, I bring clear communication and a willingness to
                 untangle backend complexity. For founders, I bring an interest
                 in turning a rough idea into a working product with a thoughtful
                 foundation.
               </p>
-              <div className="achievement-row">
+              <div className="achievement-row reveal">
                 <div>
                   <strong>
-                    600<span>+</span>
+                    <CountUp value={600} />
+                    <span className="unit">+</span>
                   </strong>
                   <p>
                     DSA problems solved
@@ -255,7 +305,8 @@ export default function Home() {
                 </div>
                 <div>
                   <strong>
-                    8.65<span>/10</span>
+                    <CountUp value={8.65} decimals={2} />
+                    <span className="unit">/10</span>
                   </strong>
                   <p>
                     CGPA
@@ -264,20 +315,19 @@ export default function Home() {
                   </p>
                 </div>
               </div>
-              <details>
-                <summary>
-                  What keeps me curious <span>+</span>
-                </summary>
-                <ul>
-                  {interests.map((x) => (
-                    <li key={x}>{x}</li>
+              <Expandable summary="What keeps me curious" className="reveal">
+                <ul className="interest-list">
+                  {interests.map((x, i) => (
+                    <li key={x} style={{ "--i": i } as Vars}>
+                      {x}
+                    </li>
                   ))}
                 </ul>
-              </details>
+              </Expandable>
             </div>
           </div>
           <div className="timeline">
-            <div className="timeline-title">
+            <div className="timeline-title reveal">
               <span className="mono accent">EXPERIENCE & EDUCATION</span>
               <h3>Learning by building.</h3>
             </div>
@@ -298,7 +348,10 @@ export default function Home() {
                   documentation.
                 </p>
               </article>
-              <article className="timeline-item reveal">
+              <article
+                className="timeline-item reveal"
+                style={{ "--i": 1 } as Vars}
+              >
                 <span className="mono muted">AUG 2023 — JUN 2027</span>
                 <h4>B.Tech, Information Technology</h4>
                 <p className="employer">
@@ -315,11 +368,9 @@ export default function Home() {
         </section>
         <section id="skills" className="skills-section shell section-space">
           <SectionLabel n="04">TOOLS WITH A PURPOSE</SectionLabel>
-          <div className="section-heading reveal">
-            <h2>
-              The right tool.
-              <br />
-              <span>For the real problem.</span>
+          <div className="section-heading reveal reveal-lines">
+            <h2 className="split">
+              <Lines lines={["The right tool.", "For the real problem."]} />
             </h2>
             <p>
               Frameworks evolve.
@@ -332,21 +383,30 @@ export default function Home() {
         <section id="contact" className="contact-section section-space">
           <div className="shell">
             <SectionLabel n="05">NEXT, LET’S BUILD SOMETHING</SectionLabel>
-            <p className="contact-availability">
+            <p className="contact-availability reveal">
               <i className="status-dot" /> Open to engineering roles, freelance
               projects, and interesting technical problems.
             </p>
-            <h2>
-              Have a good
-              <br />
-              <em>problem?</em>
+            <h2 className="split reveal reveal-lines">
+              <span className="line">
+                <span className="line-inner">Have a good</span>
+              </span>
+              <span className="line">
+                <span className="line-inner" style={{ "--i": 1 } as Vars}>
+                  <em>problem?</em>
+                </span>
+              </span>
               <span className="contact-arrow" aria-hidden="true">
                 ↗
               </span>
             </h2>
-            <a className="email-link" href={"mailto:" + profile.email}>
+            <a
+              className="email-link reveal"
+              href={"mailto:" + profile.email}
+              data-magnetic
+            >
               {profile.email}
-              <span>↗</span>
+              <span aria-hidden="true">↗</span>
             </a>
             <div className="contact-bottom">
               <p>Let’s talk through it.</p>
