@@ -1,11 +1,21 @@
 import * as THREE from "three";
-import { phrases, sampleFormations } from "./particle-formations";
+import {
+  phrases,
+  sampleFormations,
+  type Formation,
+} from "./particle-formations";
 
 export interface ParticleField {
   setPaused(value: boolean): void;
   setDrift(value: boolean): void;
   dispose(): void;
 }
+
+// Speed (px/s) at which a particle reaches full heat.
+const HEAT_SPEED = 750;
+// Longest per-particle start delay of a formation change, in seconds.
+const SWEEP = 0.6;
+const JITTER = 0.2;
 
 export function createParticleField(
   host: HTMLElement,
@@ -34,11 +44,25 @@ export function createParticleField(
   const seeds = new Float32Array(count);
   const colors = new Float32Array(count * 3);
   const helix = new Float32Array(count * 3);
+  const heat = new Float32Array(count);
+  const tint = new Float32Array(count);
+  const delays = new Float32Array(count);
   const styles = getComputedStyle(host);
-  const palette = ["--lime", "--lime", "--lime", "--ink", "--muted", "--orange", "--orange"].map(
-    (token) => new THREE.Color(styles.getPropertyValue(token).trim()),
-  );
-  palette.push(palette[0].clone().lerp(palette[4], 0.55));
+  const token = (name: string) =>
+    new THREE.Color(styles.getPropertyValue(name).trim());
+  const lime = token("--lime"),
+    ink = token("--ink"),
+    muted = token("--muted");
+  // Resting texture: mostly lime with a few paler grains. Orange is reserved
+  // for the accent word and for motion.
+  const palette = [
+    lime,
+    lime,
+    lime,
+    lime,
+    lime.clone().lerp(ink, 0.3),
+    lime.clone().lerp(muted, 0.3),
+  ];
   for (let i = 0; i < count; i++) {
     seeds[i] = Math.random();
     palette[Math.floor(Math.random() * palette.length)].toArray(colors, i * 3);
@@ -55,36 +79,52 @@ export function createParticleField(
   const points = new THREE.BufferAttribute(position, 3).setUsage(
     THREE.DynamicDrawUsage,
   );
+  const heatAttribute = new THREE.BufferAttribute(heat, 1).setUsage(
+    THREE.DynamicDrawUsage,
+  );
+  const tintAttribute = new THREE.BufferAttribute(tint, 1).setUsage(
+    THREE.DynamicDrawUsage,
+  );
   geometry.setAttribute("position", points);
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
+  geometry.setAttribute("heat", heatAttribute);
+  geometry.setAttribute("accent", tintAttribute);
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     vertexColors: true,
+    // Overlapping dots add up, so dense strokes and hot trails glow.
+    blending: THREE.AdditiveBlending,
     uniforms: {
       helixMode: { value: false },
-      lime: { value: new THREE.Color(styles.getPropertyValue("--lime").trim()) },
-      orange: { value: new THREE.Color(styles.getPropertyValue("--orange").trim()) },
+      lime: { value: lime },
+      orange: { value: token("--orange") },
+      cream: { value: new THREE.Color("#fff3d6") },
       time: { value: 0 },
       size: { value: 2 },
       dpr: { value: renderer.getPixelRatio() },
     },
     vertexShader: `
-      attribute float seed;
+      attribute float seed, heat, accent;
       uniform float time, size, dpr;
       uniform bool helixMode;
-      uniform vec3 lime, orange;
+      uniform vec3 lime, orange, cream;
       varying vec3 tint;
       varying float opacity;
       void main() {
         vec3 p = position;
         p.xy += vec2(sin(time*.68 + seed*103.), cos(time*.54 + seed*91.)) * (.35 + seed*.65);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-        gl_PointSize = max(1., dpr * size * (.64 + seed*.84));
+        gl_PointSize = max(1., dpr * size * (.64 + seed*.84) * (1. + heat*.7));
         // Vertex parity matches the strand offset used to build the helix.
-        tint = helixMode ? ((gl_VertexID % 2 == 0) ? lime : orange) : color;
-        opacity = .48 + seed*.50;
+        vec3 base = helixMode
+          ? ((gl_VertexID % 2 == 0) ? lime : orange)
+          : mix(color, orange, accent);
+        // Moving particles run hot: orange, then near-white at full speed.
+        vec3 hot = mix(orange, cream, smoothstep(.55, 1., heat));
+        tint = mix(base, hot, smoothstep(.05, .55, heat));
+        opacity = (.42 + seed*.4) * (1. + heat*.45);
       }`,
     fragmentShader: `
       varying vec3 tint;
@@ -104,7 +144,7 @@ export function createParticleField(
     phrase = 0,
     age = 0,
     time = 0;
-  let formations: ReturnType<typeof sampleFormations>;
+  let formations: Formation[];
   let drift = false,
     paused = false,
     visible = false,
@@ -116,6 +156,41 @@ export function createParticleField(
     hovering = false;
   let interval = 0,
     samples = 0;
+  // A formation change: each particle keeps following `from` until its own
+  // delay passes, so the change sweeps across instead of moving as one blob.
+  let from: Float32Array = position,
+    fromAccent: Float32Array = tint,
+    switching = false,
+    switchAge = 0;
+
+  function beginSwitch(
+    source: Float32Array,
+    sourceAccent: Float32Array,
+    order: Float32Array,
+  ) {
+    from = source;
+    fromAccent = sourceAccent;
+    switching = true;
+    switchAge = 0;
+    for (let i = 0; i < count; i++) {
+      const x = Math.min(1, Math.max(0, order[i * 3] / width + 0.5));
+      delays[i] = x * SWEEP + seeds[i] * JITTER;
+    }
+  }
+
+  function scatter() {
+    const spread = Math.min(width, height);
+    const cloudPoints = new Float32Array(count * 3);
+    for (let j = 0; j < count * 3; j += 3) {
+      const angle = Math.random() * Math.PI * 2;
+      const reach = 0.12 + Math.sqrt(Math.random()) * 0.95;
+      cloudPoints[j] = Math.cos(angle) * reach * width * 0.65;
+      cloudPoints[j + 1] = Math.sin(angle) * reach * height * 0.7;
+      cloudPoints[j + 2] = (Math.random() - 0.5) * spread * 0.6;
+    }
+    return cloudPoints;
+  }
+
   function resize() {
     const w = host.clientWidth,
       h = host.clientHeight;
@@ -123,9 +198,27 @@ export function createParticleField(
     const initial = !width;
     width = w;
     height = h;
-    formations = sampleFormations(w, h, count);
-    if (initial || (paused && !drift)) position.set(formations[phrase].coords);
+    formations = sampleFormations(
+      w,
+      h,
+      count,
+      styles.getPropertyValue("--font-sans").trim() || undefined,
+    );
+    const target = formations[phrase];
+    if (initial) {
+      // Open on a loose cloud that gathers into the name from left to right.
+      const start = scatter();
+      position.set(start);
+      tint.set(target.accent);
+      beginSwitch(start, target.accent, target.coords);
+    } else {
+      // Old formation arrays no longer match the new size.
+      switching = false;
+      if (paused && !drift) position.set(target.coords);
+      tint.set(target.accent);
+    }
     points.needsUpdate = true;
+    tintAttribute.needsUpdate = true;
     Object.assign(camera, {
       left: -w / 2,
       right: w / 2,
@@ -183,9 +276,14 @@ export function createParticleField(
     time += dt;
     if (!drift && (age += Math.min(elapsed, 0.1)) >= 4.65) {
       age = 0;
+      const previous = formations[phrase];
       phrase = (phrase + 1) % phrases.length;
       host.dataset.formation = phrases[phrase];
+      // Departure order follows where each particle is now.
+      beginSwitch(previous.coords, previous.accent, previous.coords);
     }
+    if (switching && (switchAge += dt) > SWEEP + JITTER + 1.4)
+      switching = false;
     // Measure sustained frame time; scattered samples span each complete glyph at any draw count.
     interval += elapsed;
     samples++;
@@ -199,23 +297,41 @@ export function createParticleField(
       samples = 0;
     }
     const goal = formations[phrase].coords;
+    const goalAccent = formations[phrase].accent;
     const damping = Math.exp(-8 * dt),
-      pull = 43 * dt;
+      pull = 43 * dt,
+      swirl = 15 * dt,
+      cool = Math.min(1, dt * 2.4),
+      fade = Math.min(1, dt * 5);
     const radius = Math.min(102, width * 0.17),
       radius2 = radius * radius;
     const rotation = time * 0.45;
-    const cos = Math.cos(rotation), sin = Math.sin(rotation);
+    const cos = Math.cos(rotation),
+      sin = Math.sin(rotation);
     const coilRadius = Math.min(height * 0.32, width * 0.17);
     for (let i = 0, j = 0; i < active; i++, j += 3) {
-      let x = goal[j],
-        y = goal[j + 1],
-        z = goal[j + 2];
+      const waiting = switching && switchAge < delays[i];
+      const target = waiting ? from : goal;
+      let x = target[j],
+        y = target[j + 1],
+        z = target[j + 2];
       if (drift) {
-        const radialY = helix[j + 1], radialZ = helix[j + 2];
+        const radialY = helix[j + 1],
+          radialZ = helix[j + 2];
         y = coilRadius * (radialY * cos - radialZ * sin);
         z = coilRadius * (radialY * sin + radialZ * cos);
         // Angle the coil toward the camera so its winding reads at rest, too.
         x = helix[j] * width * 0.8 + z * 0.34;
+      } else if (switching) {
+        const accentGoal = waiting ? fromAccent[i] : goalAccent[i];
+        tint[i] += (accentGoal - tint[i]) * fade;
+        if (!waiting) {
+          // A sideways pull proportional to the remaining distance bends each
+          // path into an arc that settles as the particle arrives.
+          const curl = (seeds[i] * 2 - 1) * swirl;
+          velocity[j] -= (y - position[j + 1]) * curl;
+          velocity[j + 1] += (x - position[j]) * curl;
+        }
       }
       const dx = position[j] - pointerX,
         dy = position[j + 1] - pointerY;
@@ -226,14 +342,19 @@ export function createParticleField(
         x += dx * push;
         y += dy * push;
       }
-      velocity[j] = (velocity[j] + (x - position[j]) * pull) * damping;
-      velocity[j + 1] =
-        (velocity[j + 1] + (y - position[j + 1]) * pull) * damping;
+      const vx = (velocity[j] + (x - position[j]) * pull) * damping,
+        vy = (velocity[j + 1] + (y - position[j + 1]) * pull) * damping;
+      velocity[j] = vx;
+      velocity[j + 1] = vy;
       velocity[j + 2] =
         (velocity[j + 2] + (z - position[j + 2]) * pull) * damping;
-      position[j] += velocity[j] * dt;
-      position[j + 1] += velocity[j + 1] * dt;
+      position[j] += vx * dt;
+      position[j + 1] += vy * dt;
       position[j + 2] += velocity[j + 2] * dt;
+      // Heat jumps up with speed and cools off slowly, leaving warm trails.
+      const speed = Math.min(1, Math.sqrt(vx * vx + vy * vy) / HEAT_SPEED);
+      const warmth = heat[i];
+      heat[i] = speed > warmth ? speed : warmth + (speed - warmth) * cool;
     }
     cloud.rotation.y +=
       ((hovering ? (pointerX / width) * 0.16 : 0) - cloud.rotation.y) * dt * 5;
@@ -244,9 +365,12 @@ export function createParticleField(
     material.uniforms.time.value = time;
     material.uniforms.size.value +=
       (dotSize() - material.uniforms.size.value) * dt * 6;
-    points.clearUpdateRanges();
-    points.addUpdateRange(0, active * 3);
-    points.needsUpdate = true;
+    for (const attribute of [points, heatAttribute, tintAttribute]) {
+      if (attribute === tintAttribute && !switching) continue;
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, active * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
     renderer.render(scene, camera);
     frame = requestAnimationFrame(tick);
   }
@@ -322,6 +446,13 @@ export function createParticleField(
     setDrift(value) {
       drift = value;
       material.uniforms.helixMode.value = value;
+      if (value) switching = false;
+      else if (width) {
+        // Sweep from the coil back into the current word.
+        age = 0;
+        const snapshot = position.slice();
+        beginSwitch(snapshot, tint.slice(), snapshot);
+      }
     },
   };
 }

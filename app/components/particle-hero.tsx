@@ -22,7 +22,20 @@ export default function ParticleHero({ resume }: { resume: string }) {
       setDrift(false);
       if (motion.matches) return;
       try {
-        const { createParticleField } = await import("./system-core");
+        const family = getComputedStyle(document.documentElement)
+          .getPropertyValue("--font-sans")
+          .trim();
+        const [{ createParticleField }] = await Promise.all([
+          import("./system-core"),
+          // Sample the glyphs in the site font; give up after a moment and
+          // let the fallback face stand in rather than delay the hero.
+          family
+            ? Promise.race([
+                document.fonts.load(`700 120px ${family}`).catch(() => {}),
+                new Promise((done) => setTimeout(done, 1500)),
+              ])
+            : null,
+        ]);
         if (current !== revision || !stage.current) return;
         field.current = createParticleField(stage.current, setReady);
       } catch {
