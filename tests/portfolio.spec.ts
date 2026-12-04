@@ -112,3 +112,31 @@ test("project controls and verified clipboard command", async ({
     "npm install -g tushar_hammy",
   );
 });
+test("case study views, engineering notes, and index stay accessible", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Co-Op Code/ }).first().click();
+  await expect(page).toHaveURL(/#case-coop$/);
+  const study = page.locator("#case-coop");
+  const system = study.getByRole("button", { name: "System", exact: true });
+  await system.click();
+  await expect(system).toHaveAttribute("aria-pressed", "true");
+  await expect(study.locator(".stage-view-sys")).toContainText("Socket.io");
+  await expect(study.locator(".stage-view-ui")).toBeHidden();
+  const notes = study.getByRole("button", { name: /Explore engineering details/ });
+  await notes.click();
+  await expect(notes).toHaveAttribute("aria-expanded", "true");
+  await expect(study.locator(".case-points li").first()).toBeVisible();
+  // Unverified metrics stay out of the showcase.
+  await expect(study).not.toContainText("sub-200");
+  await expect(study).not.toContainText("10+");
+  const replay = page.getByRole("button", { name: /Replay dead letter/ });
+  await replay.click();
+  await expect(page.locator(".scheduler-detail")).toContainText("Replayed");
+  await page.waitForTimeout(1200);
+  const audit = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});

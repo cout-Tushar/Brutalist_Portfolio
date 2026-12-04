@@ -1,9 +1,21 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const navLinks = [
+  ["Work", "work"],
+  ["Approach", "approach"],
+  ["About", "about"],
+  ["Skills", "skills"],
+  ["Contact ↗", "contact"],
+] as const;
 
 export function Navigation() {
   const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [indicator, setIndicator] = useState({ x: 0, w: 0 });
   const toggle = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key === "Escape" && open) {
@@ -14,6 +26,42 @@ export function Navigation() {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [open]);
+
+  // Track the section crossing the middle of the viewport.
+  useEffect(() => {
+    const sections = navLinks
+      .map(([, id]) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) setCurrent(entry.target.id);
+          else if (entry.target.id === "work" && entry.boundingClientRect.top > 0)
+            setCurrent("");
+        });
+      },
+      { rootMargin: "-45% 0px -54% 0px" },
+    );
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const link = nav.current?.querySelector<HTMLElement>(
+        `a[href="#${current}"]`,
+      );
+      setIndicator(
+        link && current !== "contact"
+          ? { x: link.offsetLeft, w: link.offsetWidth }
+          : { x: 0, w: 0 },
+      );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [current]);
+
   return (
     <header className="site-header">
       <a className="brand" href="#top" aria-label="Tushar Mishra home">
@@ -31,27 +79,42 @@ export function Navigation() {
       </button>
       <nav
         id="navigation"
+        ref={nav}
         className={open ? "open" : ""}
         aria-label="Main navigation"
       >
-        {[
-          ["Work", "work"],
-          ["Approach", "approach"],
-          ["About", "about"],
-          ["Contact ↗", "contact"],
-        ].map(([label, id]) => (
-          <a href={"#" + id} key={id} onClick={() => setOpen(false)}>
+        {navLinks.map(([label, id]) => (
+          <a
+            href={"#" + id}
+            key={id}
+            onClick={() => setOpen(false)}
+            aria-current={current === id ? "location" : undefined}
+            {...(id === "contact" ? { "data-magnetic": "" } : {})}
+          >
             {label}
           </a>
         ))}
+        <span
+          className="nav-indicator"
+          aria-hidden="true"
+          style={
+            {
+              "--x": indicator.x + "px",
+              "--w": indicator.w + "px",
+            } as React.CSSProperties
+          }
+        />
       </nav>
     </header>
   );
 }
 
+const pointerProps = ["--mx", "--my", "--rx", "--ry", "--gx", "--gy"];
+
 export function MotionLayer() {
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const root = document.documentElement;
     let dispose = () => {};
     let dead = false;
     async function setup() {
@@ -69,53 +132,79 @@ export function MotionLayer() {
           ),
         );
       };
-      const observer = new IntersectionObserver(
-        (entries) =>
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add("entered");
-              observer.unobserve(entry.target);
-            }
-          }),
-        { threshold: 0.08 },
-      );
-      document
-        .querySelectorAll(".reveal")
-        .forEach((el) => observer.observe(el));
-      const elements = [
-        ...document.querySelectorAll<HTMLElement>(
-          "[data-magnetic], [data-tilt]",
-        ),
-      ];
+      // Reveals start clipped, and Chrome's IntersectionObserver treats a fully
+      // clipped target as invisible, so entrances are checked against the
+      // unclipped layout box on scroll instead.
+      let pending = [...document.querySelectorAll<HTMLElement>(".reveal")];
+      let frame = 0;
+      const check = () => {
+        frame = 0;
+        const limit = innerHeight * 0.94;
+        pending = pending.filter((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.top < limit && r.bottom > 0) {
+            el.classList.add("entered");
+            return false;
+          }
+          return true;
+        });
+      };
+      const schedule = () => {
+        if (!frame && pending.length) frame = requestAnimationFrame(check);
+      };
+      check();
+      root.classList.add("motion-ready");
+
+      const fine = matchMedia("(hover: hover) and (pointer: fine)").matches;
+      const elements = fine
+        ? [
+            ...document.querySelectorAll<HTMLElement>(
+              "[data-magnetic], [data-tilt]",
+            ),
+          ]
+        : [];
       const move = (event: PointerEvent) => {
         if (event.pointerType !== "mouse") return;
         const el = event.currentTarget as HTMLElement,
           r = el.getBoundingClientRect();
         const x = (event.clientX - r.left) / r.width - 0.5,
           y = (event.clientY - r.top) / r.height - 0.5;
-        el.style.setProperty("--mx", x * 9 + "px");
-        el.style.setProperty("--my", y * 9 + "px");
-        el.style.setProperty("--rx", -y * 3 + "deg");
-        el.style.setProperty("--ry", x * 4 + "deg");
+        if (el.hasAttribute("data-magnetic")) {
+          el.style.setProperty("--mx", x * 12 + "px");
+          el.style.setProperty("--my", y * 10 + "px");
+        } else {
+          el.style.setProperty("--rx", -y * 4 + "deg");
+          el.style.setProperty("--ry", x * 5 + "deg");
+          el.style.setProperty("--gx", (x + 0.5) * 100 + "%");
+          el.style.setProperty("--gy", (y + 0.5) * 100 + "%");
+        }
       };
       const reset = (event: PointerEvent) => {
-        (event.currentTarget as HTMLElement).removeAttribute("style");
+        const el = event.currentTarget as HTMLElement;
+        pointerProps.forEach((prop) => el.style.removeProperty(prop));
       };
       elements.forEach((el) => {
         el.addEventListener("pointermove", move);
         el.addEventListener("pointerleave", reset);
       });
-      window.addEventListener("scroll", update, { passive: true });
+      const onScroll = () => {
+        update();
+        schedule();
+      };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", schedule);
       update();
       dispose = () => {
         stopped = true;
         lenis?.destroy();
-        observer.disconnect();
-        window.removeEventListener("scroll", update);
+        cancelAnimationFrame(frame);
+        root.classList.remove("motion-ready");
+        window.removeEventListener("scroll", onScroll);
+        window.removeEventListener("resize", schedule);
         elements.forEach((el) => {
           el.removeEventListener("pointermove", move);
           el.removeEventListener("pointerleave", reset);
-          el.removeAttribute("style");
+          pointerProps.forEach((prop) => el.style.removeProperty(prop));
         });
       };
       if (matchMedia("(pointer:fine)").matches) {
@@ -123,7 +212,7 @@ export function MotionLayer() {
         if (!stopped && !dead)
           lenis = new Lenis({
             autoRaf: true,
-            anchors: true,
+            anchors: { offset: -88 },
             duration: 0.85,
             smoothWheel: true,
           });
@@ -181,13 +270,18 @@ export function Architecture() {
   const [active, setActive] = useState(0);
   return (
     <div className="architecture">
-      <div className="flow" aria-label="Explore the request lifecycle">
+      <div
+        className="flow"
+        aria-label="Explore the request lifecycle"
+        style={{ "--step": active } as React.CSSProperties}
+      >
         {steps.map((step, i) => (
           <button
             key={step.name}
             onClick={() => setActive(i)}
             aria-pressed={active === i}
             aria-controls="flow-detail"
+            data-passed={i < active || undefined}
           >
             <span className="node">{["↗", "◎", "◇", "▤", "↙"][i]}</span>
             <span className="mono">{step.name}</span>
@@ -196,10 +290,14 @@ export function Architecture() {
         ))}
       </div>
       <div id="flow-detail" className="flow-detail" aria-live="polite">
-        <span className="mono accent">{steps[active].code}</span>
-        <h3>{steps[active].title}</h3>
-        <p>{steps[active].body}</p>
-        <span className="mono flow-note">{steps[active].note}</span>
+        <span className="mono accent" key={"c" + active}>
+          {steps[active].code}
+        </span>
+        <h3 key={"t" + active}>{steps[active].title}</h3>
+        <p key={"b" + active}>{steps[active].body}</p>
+        <span className="mono flow-note" key={"n" + active}>
+          {steps[active].note}
+        </span>
       </div>
       <p className="illustration-note">
         Conceptual request lifecycle, with examples from my projects. Not a
@@ -209,25 +307,136 @@ export function Architecture() {
   );
 }
 
+const jobs = [
+  {
+    name: "PDF generation",
+    id: "job_7f2a",
+    status: "Completed",
+    tone: "ok",
+    attempts: ["Attempt 1 · worker finished"],
+  },
+  {
+    name: "Email processing",
+    id: "job_91c4",
+    status: "Retry scheduled",
+    tone: "wait",
+    attempts: [
+      "Attempt 1 · provider error",
+      "Backoff with jitter · next attempt scheduled",
+    ],
+  },
+  {
+    name: "Video transcoding",
+    id: "job_3d8e",
+    status: "Queued",
+    tone: "idle",
+    attempts: ["Waiting for a free worker"],
+  },
+  {
+    name: "Email processing",
+    id: "job_c05b",
+    status: "Dead-lettered",
+    tone: "fail",
+    attempts: [
+      "Attempt 1 · failed",
+      "Attempt 2 · failed",
+      "Attempt 3 · failed",
+      "Retry budget spent · moved to dead letters",
+    ],
+  },
+];
+
+function SchedulerDemo() {
+  const [selected, setSelected] = useState(3);
+  const [replayed, setReplayed] = useState(false);
+  const job = jobs[selected];
+  const dead = selected === 3;
+  const status = (i: number) =>
+    i === 3 && replayed ? "Replayed · queued" : jobs[i].status;
+  return (
+    <div className="product-demo scheduler-demo">
+      <div className="window-bar">
+        <span className="window-dots" aria-hidden="true">
+          ● ● ●
+        </span>
+        <span>scheduler / job console</span>
+        <span className="accent">● 3 queues</span>
+      </div>
+      <div className="scheduler-layout">
+        <div className="scheduler-jobs">
+          <h4>Job history</h4>
+          <ul>
+            {jobs.map((item, i) => (
+              <li key={item.id}>
+                <button
+                  aria-pressed={selected === i}
+                  onClick={() => setSelected(i)}
+                >
+                  <span>
+                    {item.name}
+                    <small className="mono">{item.id}</small>
+                  </span>
+                  <b
+                    className="job-status"
+                    data-tone={i === 3 && replayed ? "idle" : item.tone}
+                  >
+                    {status(i)}
+                  </b>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="scheduler-detail" aria-live="polite">
+          <span className="mono muted">ATTEMPT HISTORY / {job.id}</span>
+          <ol key={job.id + replayed}>
+            {job.attempts.map((attempt, i) => (
+              <li key={attempt} style={{ "--i": i } as React.CSSProperties}>
+                {attempt}
+              </li>
+            ))}
+            {dead && replayed && (
+              <li style={{ "--i": job.attempts.length } as React.CSSProperties}>
+                Replayed from console · back in queue
+              </li>
+            )}
+          </ol>
+          {dead && (
+            <button
+              className="replay-button"
+              onClick={() => setReplayed(!replayed)}
+              aria-pressed={replayed}
+            >
+              {replayed ? "Reset example" : "Replay dead letter ↻"}
+            </button>
+          )}
+        </div>
+      </div>
+      <span className="demo-badge">CONSOLE ILLUSTRATION / SAMPLE DATA</span>
+    </div>
+  );
+}
+
 export function ProjectDemo({ type }: { type: string }) {
   const [selected, setSelected] = useState(0);
   if (type === "buildcore")
     return (
-      <div className="product-demo buildcore-demo" data-tilt>
+      <div className="product-demo buildcore-demo">
         <div className="window-bar">
-          <span className="window-dots">● ● ●</span>
+          <span className="window-dots" aria-hidden="true">
+            ● ● ●
+          </span>
           <span>buildcore / workspace</span>
-          <span>↗</span>
+          <span aria-hidden="true">↗</span>
         </div>
         <div className="erp-layout">
           <aside>
             <strong>
               B<span> / CORE</span>
             </strong>
-            <span className="selected">▦ Overview</span>
-            <span>◈ Sites</span>
-            <span>▤ Inventory</span>
-            <span>◎ Workforce</span>
+            <span className={selected === 0 ? "selected" : ""}>▦ Sites</span>
+            <span className={selected === 1 ? "selected" : ""}>▤ Inventory</span>
+            <span className={selected === 2 ? "selected" : ""}>◎ Workforce</span>
             <span>↗ Reports</span>
             <small>
               WORKSPACE
@@ -258,16 +467,20 @@ export function ProjectDemo({ type }: { type: string }) {
                 (h, i) => (
                   <i
                     key={i}
-                    style={{
-                      height:
-                        h * (selected === 1 ? 0.75 : selected === 2 ? 0.55 : 1),
-                    }}
+                    style={
+                      {
+                        "--h":
+                          h *
+                          (selected === 1 ? 0.75 : selected === 2 ? 0.55 : 1),
+                        "--i": i,
+                      } as React.CSSProperties
+                    }
                   />
                 ),
               )}
             </div>
             <div className="erp-row">
-              <span>
+              <span key={selected}>
                 {
                   [
                     "Site workflows",
@@ -287,32 +500,25 @@ export function ProjectDemo({ type }: { type: string }) {
         <span className="demo-badge">INTERFACE ILLUSTRATION / SAMPLE DATA</span>
       </div>
     );
-  if (type === "scheduler")
-    return (
-      <div className="product-demo terminal-demo" data-tilt>
-        <div className="window-bar">
-          <span className="window-dots" aria-hidden="true">● ● ●</span>
-          <span>scheduler / job console</span>
-        </div>
-        <div className="terminal-content">
-          <h4>Job history</h4>
-          <div className="erp-row"><span>PDF generation</span><b>Completed</b></div>
-          <div className="erp-row"><span>Email processing</span><b>Retry scheduled</b></div>
-          <div className="erp-row"><span>Video transcoding</span><b>Queued</b></div>
-        </div>
-        <span className="demo-badge">CONSOLE ILLUSTRATION / SAMPLE DATA</span>
-      </div>
-    );
+  if (type === "scheduler") return <SchedulerDemo />;
   if (type === "coop")
     return (
-      <div className="product-demo editor-demo" data-tilt>
+      <div className="product-demo editor-demo">
         <div className="window-bar">
-          <span className="window-dots">● ● ●</span>
+          <span className="window-dots" aria-hidden="true">
+            ● ● ●
+          </span>
           <span>co-op code / shared editor</span>
           <span className="accent">● connected</span>
         </div>
-        <div className="editor-tab">
-          workspace.ts <span>×</span>
+        <div className="editor-tabs">
+          <div className="editor-tab">
+            workspace.ts <span aria-hidden="true">×</span>
+          </div>
+          <div className="editor-presence mono" aria-hidden="true">
+            <i>Y</i>
+            <i>C</i>
+          </div>
         </div>
         <pre aria-label="Illustrative collaborative editing code">
           <code>
@@ -324,12 +530,13 @@ export function ProjectDemo({ type }: { type: string }) {
             <span className="accent">&quot;Socket.io&quot;</span>,{"\n"}
             <span className="muted">04 </span> collaboration:{" "}
             <span className="orange">true</span>
+            <span className="typing-caret" aria-hidden="true" />
             {"\n"}
             <span className="muted">05 </span>&#125;;{"\n\n"}
             <span className="muted">07 // One workspace. Shared context.</span>
           </code>
         </pre>
-        <span className="collab-cursor">
+        <span className="collab-cursor" aria-hidden="true">
           ↖ <b>Collaborator</b>
         </span>
         <div className="editor-status mono">
@@ -342,11 +549,13 @@ export function ProjectDemo({ type }: { type: string }) {
       </div>
     );
   return (
-    <div className="product-demo terminal-demo" data-tilt>
+    <div className="product-demo terminal-demo">
       <div className="window-bar">
-        <span className="window-dots">● ● ●</span>
+        <span className="window-dots" aria-hidden="true">
+          ● ● ●
+        </span>
         <span>hammy / developer toolkit</span>
-        <span>_</span>
+        <span aria-hidden="true">_</span>
       </div>
       <div className="terminal-content">
         <span className="mono accent">LESS CONTEXT SWITCHING.</span>
@@ -355,7 +564,10 @@ export function ProjectDemo({ type }: { type: string }) {
           <br />
           From the terminal.
         </h4>
-        <div className="terminal-options">
+        <div
+          className="terminal-options"
+          style={{ "--sel": selected } as React.CSSProperties}
+        >
           {["Execute", "Save", "Explain"].map((label, i) => (
             <button
               key={label}
@@ -401,17 +613,17 @@ export function SkillExplorer({
           >
             <span className="mono">0{i + 1}</span>
             {name}
-            <span>↗</span>
+            <span aria-hidden="true">↗</span>
           </button>
         ))}
       </div>
       <div id="skill-content" className="skill-content">
         <span className="mono muted">MY TOOLBOX / {active.toUpperCase()}</span>
-        <ul>
-          {groups[active].map((item) => (
-            <li key={item}>
+        <ul key={active}>
+          {groups[active].map((item, i) => (
+            <li key={item} style={{ "--i": i } as React.CSSProperties}>
               {item}
-              <span>↗</span>
+              <span aria-hidden="true">↗</span>
             </li>
           ))}
         </ul>
